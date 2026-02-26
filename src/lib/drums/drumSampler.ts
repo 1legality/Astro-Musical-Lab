@@ -52,6 +52,10 @@ export class DrumSampler {
     return this.audioContext;
   }
 
+  public get currentTime(): number {
+    return this.audioContext?.currentTime || 0;
+  }
+
   public async ensureContextResumed(): Promise<void> {
     const context = this.getContext();
     if (!context) return;
@@ -93,7 +97,7 @@ export class DrumSampler {
     });
   }
 
-  public async play(instrument: string, velocity: number = 127): Promise<void> {
+  public async play(instrument: string, velocity: number = 127, when: number = 0): Promise<void> {
     const sampleKey = INSTRUMENT_TO_SAMPLE[instrument];
     if (!sampleKey) return;
     const context = this.getContext();
@@ -108,7 +112,7 @@ export class DrumSampler {
     gain.gain.value = baseGain * velocityGain;
     source.connect(gain);
     gain.connect(context.destination);
-    source.start();
+    source.start(when);
   }
 
   public dispose(): void {
