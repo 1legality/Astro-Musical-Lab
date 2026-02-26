@@ -258,26 +258,21 @@ export class SynthChordPlayer {
                         // console.warn("Error stopping oscillator:", e);
                     }
                 });
-            } else {
-                 // If natural stop time is past, ensure cleanup happens anyway
-                 // The onended event should handle this, but as a fallback:
-                 setTimeout(() => {
-                     if (this.activeNotes.has(activeNote)) {
-                        try {
-                            activeNote.oscillators.forEach(osc => osc.disconnect());
-                            activeNote.noteGain.disconnect();
-                        } catch(e) {}
-                        this.activeNotes.delete(activeNote);
-                     }
-                 }, 50); // Small delay for safety
             }
-        });
 
-        // Clear the tracking set immediately. The 'onended' callbacks will handle
-        // the actual disconnection and final cleanup.
-        // Note: If onended proves unreliable after manual stop, explicit disconnection
-        // might be needed here, but onended is generally preferred.
-        this.activeNotes.clear();
+            // ALWAYS schedule cleanup to ensure notes are disconnected and removed.
+            // This handles cases where 'onended' is not available (e.g. startChord)
+            // or unreliable, and prevents resource leaks.
+            setTimeout(() => {
+                if (this.activeNotes.has(activeNote)) {
+                    try {
+                        activeNote.oscillators.forEach(osc => osc.disconnect());
+                        activeNote.noteGain.disconnect();
+                    } catch(e) {}
+                    this.activeNotes.delete(activeNote);
+                }
+            }, fadeOutDuration * 1000 + 50); // Small delay for safety
+        });
         console.log("Stop command issued for all active notes.");
     }
 
