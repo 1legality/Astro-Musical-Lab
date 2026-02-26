@@ -9,7 +9,6 @@ interface StepSequencer16Props {
   primaryInstrument?: string;
   secondaryInstrument?: string;
   bpm?: number;
-  duration?: number;
   totalSteps?: number;
   client?: 'load' | 'idle' | 'visible' | 'media' | 'only';
 }
@@ -36,7 +35,6 @@ const StepSequencer16: React.FC<StepSequencer16Props> = ({
   primaryInstrument = 'BD',
   secondaryInstrument = 'CH',
   bpm = 120,
-  duration = 0.06,
   totalSteps = 16,
 }) => {
   const [activeSteps, setActiveSteps] = useState<boolean[]>(() =>
@@ -51,7 +49,14 @@ const StepSequencer16: React.FC<StepSequencer16Props> = ({
   const [isLooping, setIsLooping] = useState(true);
   const [currentStep, setCurrentStep] = useState(0);
   const samplerRef = useRef<DrumSampler | null>(null);
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Refs for scheduler
+  const nextNoteTimeRef = useRef(0.0);
+  const currentStepRef = useRef(0);
+  const timerIDRef = useRef<number | null>(null);
+  const activeStepsRef = useRef(activeSteps);
+  const activeSecondaryStepsRef = useRef(activeSecondarySteps);
+  const notesInQueue = useRef<{ note: number; time: number }[]>([]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -63,46 +68,100 @@ const StepSequencer16: React.FC<StepSequencer16Props> = ({
     samplerRef.current?.preload([primaryInstrument, secondaryInstrument].filter(Boolean));
   }, [primaryInstrument, secondaryInstrument]);
 
-  const stepTime = (60 / bpm) / 4 * 1000; // Time per 16th note in ms
+  useEffect(() => {
+    activeStepsRef.current = activeSteps;
+  }, [activeSteps]);
 
   useEffect(() => {
+    activeSecondaryStepsRef.current = activeSecondarySteps;
+  }, [activeSecondarySteps]);
+
+  // Audio Scheduler
+  useEffect(() => {
     if (isPlaying) {
-      intervalRef.current = setInterval(() => {
-        setCurrentStep(prev => {
-          const nextStep = (prev + 1);
-          if (nextStep >= totalSteps) {
+      if (samplerRef.current) {
+        samplerRef.current.ensureContextResumed();
+        nextNoteTimeRef.current = samplerRef.current.currentTime + 0.1;
+        currentStepRef.current = 0;
+        notesInQueue.current = [];
+      }
+
+      const schedule = () => {
+        const currentTime = samplerRef.current?.currentTime || 0;
+        const secondsPerBeat = 60.0 / bpm;
+        const secondsPer16th = secondsPerBeat / 4;
+
+        // Schedule ahead (0.1s)
+        while (nextNoteTimeRef.current < currentTime + 0.1) {
+          const stepNum = currentStepRef.current;
+
+          // Add to visual queue
+          notesInQueue.current.push({ note: stepNum, time: nextNoteTimeRef.current });
+
+          // Schedule audio
+          if (activeStepsRef.current[stepNum]) {
+            samplerRef.current?.play(primaryInstrument, 127, nextNoteTimeRef.current);
+          }
+          if (activeSecondaryStepsRef.current[stepNum]) {
+            samplerRef.current?.play(secondaryInstrument, 127, nextNoteTimeRef.current);
+          }
+
+          // Advance time
+          nextNoteTimeRef.current += secondsPer16th;
+
+          // Advance step
+          currentStepRef.current += 1;
+          if (currentStepRef.current >= totalSteps) {
             if (isLooping) {
-              return 0;
+              currentStepRef.current = 0;
             } else {
               setIsPlaying(false);
-              return Math.max(0, totalSteps - 1); // Stay on last step
+              return;
             }
           }
-          return nextStep;
-        });
-      }, stepTime);
+        }
+        timerIDRef.current = window.setTimeout(schedule, 25);
+      };
+
+      schedule();
     } else {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
+      if (timerIDRef.current) {
+        window.clearTimeout(timerIDRef.current);
       }
     }
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
+      if (timerIDRef.current) {
+        window.clearTimeout(timerIDRef.current);
       }
     };
-  }, [isPlaying, isLooping, stepTime, totalSteps]);
+  }, [isPlaying, isLooping, bpm, totalSteps, primaryInstrument, secondaryInstrument]);
 
+  // Visual Loop
   useEffect(() => {
-    if (isPlaying) {
-      if (activeSteps[currentStep]) {
-        samplerRef.current?.play(primaryInstrument);
+    if (!isPlaying) return;
+
+    let animationFrameId: number;
+
+    const draw = () => {
+      const currentTime = samplerRef.current?.currentTime || 0;
+      let currentNote = -1;
+
+      while (notesInQueue.current.length && notesInQueue.current[0].time <= currentTime) {
+        currentNote = notesInQueue.current[0].note;
+        notesInQueue.current.shift();
       }
-      if (activeSecondarySteps[currentStep]) {
-        samplerRef.current?.play(secondaryInstrument);
+
+      if (currentNote !== -1) {
+        setCurrentStep(currentNote);
       }
-    }
-  }, [currentStep, isPlaying, activeSteps, activeSecondarySteps, primaryInstrument, secondaryInstrument, duration]);
+
+      animationFrameId = requestAnimationFrame(draw);
+    };
+
+    draw();
+
+    return () => cancelAnimationFrame(animationFrameId);
+  }, [isPlaying]);
 
   const handlePlay = async () => {
     if (samplerRef.current) {
