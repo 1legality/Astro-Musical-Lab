@@ -24,6 +24,29 @@ interface PianoRollDisplayProps {
 }
 
 const PianoRollDisplay: React.FC<PianoRollDisplayProps> = ({ notes, playbackProgress, isPlaying }) => {
+  const { minMidi, midiRange, maxTimeTicks } = useMemo(() => {
+    if (!notes || notes.length === 0) {
+      return { minMidi: 0, midiRange: 128, maxTimeTicks: 1 };
+    }
+
+    let min = 127;
+    let max = 0;
+    let maxTicks = 0;
+
+    notes.forEach((note) => {
+      min = Math.min(min, note.midiNote);
+      max = Math.max(max, note.midiNote);
+      maxTicks = Math.max(maxTicks, note.startTimeTicks + note.durationTicks);
+    });
+
+    min = Math.max(0, min - 2);
+    max = Math.min(127, max + 2);
+    const range = max - min + 1;
+    if (maxTicks <= 0) maxTicks = 1;
+
+    return { minMidi: min, midiRange: range, maxTimeTicks: maxTicks };
+  }, [notes]);
+
   if (!notes || notes.length === 0) {
     return (
       <div className="h-40 w-full bg-base-100/60 rounded-xl flex items-center justify-center">
@@ -31,20 +54,6 @@ const PianoRollDisplay: React.FC<PianoRollDisplayProps> = ({ notes, playbackProg
       </div>
     );
   }
-
-  let minMidi = 127;
-  let maxMidi = 0;
-  let maxTimeTicks = 0;
-  notes.forEach(note => {
-    minMidi = Math.min(minMidi, note.midiNote);
-    maxMidi = Math.max(maxMidi, note.midiNote);
-    maxTimeTicks = Math.max(maxTimeTicks, note.startTimeTicks + note.durationTicks);
-  });
-
-  minMidi = Math.max(0, minMidi - 2);
-  maxMidi = Math.min(127, maxMidi + 2);
-  const midiRange = maxMidi - minMidi + 1;
-  if (maxTimeTicks <= 0) maxTimeTicks = 1;
 
   return (
     <div className="relative h-40 w-full bg-base-100/60 rounded-xl overflow-hidden border border-base-300">
